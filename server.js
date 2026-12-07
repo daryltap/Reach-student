@@ -1,5 +1,7 @@
 const express = require("express");
-const { exec } = require("child_process");
+//This part will now execute commands without a shell and validate IP addresses
+const { execFile } = require("child_process");
+const net = require("node:net");
 const path = require("path");
 const fs = require("fs");
 
@@ -18,6 +20,14 @@ function escapeHtml(value) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+//This part allows only IP addresses or valid DNS hostnames
+function isValidHost(host) {
+  return net.isIP(host) !== 0 || (
+    host.length <= 253 &&
+    host.split(".").every((label) => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label))
+  );
 }
 
 function page(error, result) {
@@ -78,7 +88,11 @@ app.post("/", (req, res) => {
   if (!host) {
     return res.status(400).type("html").send(page("Host is required.", null));
   }
-  exec(`ping -c 1 -W 2 ${host}`, { timeout: 4000 }, (err, stdout, stderr) => {
+  if (!isValidHost(host)) {
+    return res.status(400).type("html").send(page("Invalid host.", null));
+  }
+  //This passes the validated host as data, not executable shell input
+  execFile("ping", ["-c", "1", "-W", "2", "--", host], { timeout: 4000 }, (err, stdout, stderr) => {
     const detail = (stdout || stderr || (err && err.message) || "no reply").slice(0, 800);
     const status = err ? "down" : "up";
     res.type("html").send(page(null, { host, status, detail }));
